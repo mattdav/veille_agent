@@ -10,17 +10,20 @@ Usage::
     python -m veille_agent --dry-run          # collecte + filtre sans Claude
     python -m veille_agent --email a@b.com    # avec envoi Gmail
     python -m veille_agent --recap            # recap mensuel uniquement
+    python -m veille_agent --quotidien        # veille du jour (WebDAV)
     python -m veille_agent --no-deepdive      # désactiver le deepdive
     python -m veille_agent --no-youtube       # désactiver YouTube
 """
 
 import argparse
+import json
 import logging
 import os
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
+import anthropic
 from dotenv import load_dotenv
 
 from veille_agent.bin.analyst import ScoredItem, analyze_batch, run_deepdives
@@ -39,6 +42,12 @@ from veille_agent.bin.filter import pre_filter
 from veille_agent.bin.mailer import send_email
 from veille_agent.bin.profile import UserProfile, load_profile
 from veille_agent.bin.publisher import publish_briefing
+from veille_agent.bin.quotidien import (
+    enregistrer_entrees,
+    generer,
+    lire_webdav,
+    publier_webdav,
+)
 from veille_agent.bin.reader import fetch_fulltext
 from veille_agent.bin.recap import generate_monthly_recap, persist_scored_items
 from veille_agent.bin.youtube import collect_youtube
@@ -51,7 +60,9 @@ def _get_package_dir(folder_name: str) -> Path:
 
     Utilise ``__file__`` pour résoudre le chemin, ce qui fonctionne
     dans tous les contextes : installation normale, conteneur Docker,
-    volume monté, mode éditable.
+    volume monté, mode éditable. Si ``VEILLE_DATA_DIR``, ``VEILLE_LOG_DIR``
+    ou ``VEILLE_CONFIG_DIR`` est définie, elle désigne le dossier (hors
+    du paquet).
 
     Args:
         folder_name: Nom du sous-dossier (``config``, ``data``, ``log``).
@@ -61,7 +72,8 @@ def _get_package_dir(folder_name: str) -> Path:
     """
     # __file__ = /app/src/veille_agent/__main__.py
     # parent   = /app/src/veille_agent/
-    folder_path = Path(__file__).parent / folder_name
+    override = os.environ.get(f"VEILLE_{folder_name.upper()}_DIR")
+    folder_path = Path(override) if override else Path(__file__).parent / folder_name
     folder_path.mkdir(parents=True, exist_ok=True)
     return folder_path
 
@@ -198,6 +210,51 @@ def run(
     return scored_all
 
 
+def run_quotidien(data_path: Path, db_path: str) -> None:
+    """Génère la veille du jour, la dépose en WebDAV et la conserve en base.
+
+    La veille précédente reste intacte (WebDAV et fichiers locaux) si la
+    génération ou la publication échoue.
+
+    Args:
+        data_path: Dossier de données ; la veille est écrite dans
+            ``quotidien/``.
+        db_path: Chemin vers la base SQLite (table ``entrees``).
+
+    Raises:
+        KeyError: Si ``CLAUDE_MODEL_QUOTIDIEN`` n'est pas définie.
+        RuntimeError: Si la génération échoue.
+    """
+    modele = os.environ["CLAUDE_MODEL_QUOTIDIEN"]
+    url = os.environ.get("VEILLE_JSON_URL")
+    utilisateur = os.environ.get("NEXTCLOUD_USER", "")
+    mot_de_passe = os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
+    dossier = data_path / "quotidien"
+    dossier.mkdir(parents=True, exist_ok=True)
+    courante = dossier / "veille.json"
+
+    if url:
+        precedente = lire_webdav(url, utilisateur, mot_de_passe)
+    elif courante.exists():
+        precedente = json.loads(courante.read_text(encoding="utf-8"))
+    else:
+        precedente = {"generated_at": "", "items": [], "recent_topics": []}
+
+    maintenant = datetime.now().astimezone()
+    veille, ok = generer(anthropic.Anthropic(), modele, precedente, maintenant)
+    if not ok:
+        raise RuntimeError("Génération de la veille du jour impossible.")
+
+    contenu = json.dumps(veille, ensure_ascii=False, indent=2).encode("utf-8")
+    jour = maintenant.strftime("%Y-%m-%d")
+    if url:
+        publier_webdav(contenu, url, utilisateur, mot_de_passe)
+    courante.write_bytes(contenu)
+    (dossier / f"{jour}.json").write_bytes(contenu)
+    ajoutees = enregistrer_entrees(veille["items"], "brief", jour, db_path)
+    print(f"Veille du jour : {len(veille['items'])} sujets, {ajoutees} nouveaux.")
+
+
 def main() -> None:
     """Point d'entrée CLI enregistré dans ``pyproject.toml``."""
     parser = argparse.ArgumentParser(
@@ -248,7 +305,14 @@ def main() -> None:
         metavar="N",
         help="Fenêtre du recap en semaines (défaut : profile.recap_since_weeks)",
     )
+    parser.add_argument(
+        "--quotidien",
+        action="store_true",
+        help="Générer la veille du jour (veille.json, WebDAV) sans run hebdomadaire",
+    )
     args = parser.parse_args()
+    if args.quotidien and (args.recap or args.dry_run):
+        parser.error("--quotidien est exclusif de --recap et --dry-run")
 
     log_path = _get_package_dir("log")
     data_path = _get_package_dir("data")
@@ -259,14 +323,19 @@ def main() -> None:
     db_path = str(data_path / "watch.db")
     output_dir = Path(args.output_dir) if args.output_dir else data_path / "briefings"
 
-    profile = load_profile(config_path / "profile.yaml")
+    profil_env = os.environ.get("VEILLE_PROFIL")
+    profile = load_profile(
+        Path(profil_env) if profil_env else config_path / "profile.yaml"
+    )
 
     # L'adresse destinataire : CLI en priorité, sinon variable d'environnement
     email_to = args.email or os.environ.get("GMAIL_TO") or None
     publish_path = args.publish_path or os.environ.get("PUBLISH_PATH")
 
     try:
-        if args.recap:
+        if args.quotidien:
+            run_quotidien(data_path, db_path)
+        elif args.recap:
             since_weeks = args.recap_weeks or profile.recap_since_weeks
             print(f"Génération du recap mensuel ({since_weeks} semaines)...")
             generate_monthly_recap(

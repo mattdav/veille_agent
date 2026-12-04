@@ -158,6 +158,11 @@ variables. Le fichier `.env` est chargé automatiquement au démarrage via
 | `ANTHROPIC_API_KEY` | **Oui** | Clé API Anthropic — obtenir sur [console.anthropic.com](https://console.anthropic.com/) |
 | `CLAUDE_MODEL_BATCH` | **Oui** | Modèle Claude pour le scoring/tagging en masse (ex: `claude-haiku-4-5`) |
 | `CLAUDE_MODEL_DEEPDIVE` | **Oui** | Modèle Claude pour les deepdives et le recap mensuel (ex: `claude-sonnet-5`) |
+| `CLAUDE_MODEL_QUOTIDIEN` | Oui pour `--quotidien` | Modèle Claude de la veille du jour (ex: `claude-haiku-4-5`) |
+| `VEILLE_JSON_URL` | Non | URL WebDAV de `veille.json` (lue puis publiée par `--quotidien`) |
+| `NEXTCLOUD_USER` / `NEXTCLOUD_APP_PASSWORD` | Non | Identifiants WebDAV (authentification basique) |
+| `VEILLE_DATA_DIR` / `VEILLE_LOG_DIR` / `VEILLE_CONFIG_DIR` | Non | Dossiers d'exécution hors du paquet |
+| `VEILLE_PROFIL` | Non | Chemin du profil (défaut : `config/profile.yaml`) |
 | `GMAIL_FROM` | Non | Adresse Gmail expéditrice (ex: `vous@gmail.com`) |
 | `GMAIL_APP_PASSWORD` | Non | Mot de passe d'application Gmail — 16 caractères, sans espaces |
 | `GITHUB_TOKEN` | Non | Token GitHub — augmente la limite de l'API de 60 à 5 000 req/h (utile si > 10 topics) |
@@ -201,6 +206,13 @@ python -m veille_agent --output-dir /chemin/vers/dossier
 
 # Copier le briefing markdown vers un second répertoire (ex : vault Obsidian)
 python -m veille_agent --publish-path /chemin/vers/vault
+
+# Veille du jour : trois sujets avec recherche web, écrits dans
+# data/quotidien/ (veille.json + AAAA-MM-JJ.json), déposés par WebDAV si
+# VEILLE_JSON_URL est défini, et conservés dans la table `entrees`.
+# Exclusif du run hebdomadaire et de --recap ; code de sortie 1 en cas d'échec
+# (la veille précédente reste intacte).
+python -m veille_agent --quotidien
 
 # Combinaison
 python -m veille_agent --email vous@gmail.com --output-dir ./sorties
