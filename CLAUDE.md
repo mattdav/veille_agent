@@ -185,6 +185,7 @@ Fonctions :
 --no-deepdive       Désactiver le deepdive automatique
 --recap             Générer le recap mensuel Top-K (sans run hebdomadaire)
 --recap-weeks N     Fenêtre du recap en semaines (défaut : profile.recap_since_weeks)
+--quotidien         Veille du jour (bin/quotidien.py), exclusive de --recap/--dry-run
 ```
 
 **Règle** : `__main__.py` n'orchestre que — toute logique métier va dans `bin/`.
@@ -319,6 +320,21 @@ restent en dur.
 
 ---
 
+### `bin/quotidien.py` — Veille du jour
+
+- `generer(client, modele, precedente, maintenant)` : trois sujets via Claude
+  + `web_search`, contrat `veille.json` (`generated_at`, `items`,
+  `recent_topics`, fenêtre `FENETRE_SUJETS = 24`) ; en cas d'échec rend
+  `(precedente, False)` sans la modifier
+- `lire_webdav` / `publier_webdav` : GET/PUT `veille.json`, authentification basique
+- `enregistrer_entrees` : table `entrees` (même base que `seen`)
+- Piloté par `--quotidien` : `CLAUDE_MODEL_QUOTIDIEN` obligatoire (pas de défaut),
+  `VEILLE_JSON_URL`, `NEXTCLOUD_USER`, `NEXTCLOUD_APP_PASSWORD` facultatives
+- Dossiers hors du paquet : `VEILLE_DATA_DIR`, `VEILLE_LOG_DIR`,
+  `VEILLE_CONFIG_DIR` ; profil : `VEILLE_PROFIL`
+
+---
+
 ### `bin/mailer.py` — Envoi Gmail
 
 - `send_email(html_body, to, subject)` : SMTP Gmail avec STARTTLS
@@ -371,6 +387,9 @@ Copier `.env.example` en `.env` à la racine du projet.
 | `ANTHROPIC_API_KEY` | Oui         | Authentification API Claude                                       |
 | `CLAUDE_MODEL_BATCH`| Oui         | Modèle Claude pour le scoring/tagging en masse (`analyze_batch`)   |
 | `CLAUDE_MODEL_DEEPDIVE`| Oui      | Modèle Claude pour les deepdives et le recap mensuel               |
+| `CLAUDE_MODEL_QUOTIDIEN`| Pour `--quotidien` | Modèle Claude de la veille du jour |
+| `VEILLE_JSON_URL`, `NEXTCLOUD_USER`, `NEXTCLOUD_APP_PASSWORD` | Non | Dépôt WebDAV de `veille.json` |
+| `VEILLE_DATA_DIR`, `VEILLE_LOG_DIR`, `VEILLE_CONFIG_DIR`, `VEILLE_PROFIL` | Non | Dossiers d'exécution et profil hors du paquet |
 | `GMAIL_FROM`        | Non         | Adresse Gmail expéditrice                                          |
 | `GMAIL_APP_PASSWORD`| Non         | Mot de passe d'application Gmail (16 chars)                        |
 | `GITHUB_TOKEN`      | Non         | API GitHub > 60 req/h (utile si > 10 topics)                       |
