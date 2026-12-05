@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -53,6 +54,8 @@ from veille_agent.bin.recap import generate_monthly_recap, persist_scored_items
 from veille_agent.bin.youtube import collect_youtube
 
 load_dotenv()
+
+ATTENTE_REESSAI_S = 30
 
 
 def _get_package_dir(folder_name: str) -> Path:
@@ -214,7 +217,10 @@ def run_quotidien(data_path: Path, db_path: str) -> None:
     """Génère la veille du jour, la dépose en WebDAV et la conserve en base.
 
     La veille précédente reste intacte (WebDAV et fichiers locaux) si la
-    génération ou la publication échoue.
+    génération ou la publication échoue. Si la génération échoue, elle est
+    refaite une fois après ``ATTENTE_REESSAI_S`` secondes ; un second échec
+    est un simple avertissement : rien n'est publié et aucune exception n'est
+    levée.
 
     Args:
         data_path: Dossier de données ; la veille est écrite dans
@@ -223,7 +229,6 @@ def run_quotidien(data_path: Path, db_path: str) -> None:
 
     Raises:
         KeyError: Si ``CLAUDE_MODEL_QUOTIDIEN`` n'est pas définie.
-        RuntimeError: Si la génération échoue.
     """
     modele = os.environ["CLAUDE_MODEL_QUOTIDIEN"]
     url = os.environ.get("VEILLE_JSON_URL")
@@ -241,9 +246,17 @@ def run_quotidien(data_path: Path, db_path: str) -> None:
         precedente = {"generated_at": "", "items": [], "recent_topics": []}
 
     maintenant = datetime.now().astimezone()
-    veille, ok = generer(anthropic.Anthropic(), modele, precedente, maintenant)
+    client = anthropic.Anthropic()
+    veille, ok = generer(client, modele, precedente, maintenant)
     if not ok:
-        raise RuntimeError("Génération de la veille du jour impossible.")
+        time.sleep(ATTENTE_REESSAI_S)
+        veille, ok = generer(client, modele, precedente, maintenant)
+    if not ok:
+        logging.warning(
+            "quotidien: aucune veille du jour après nouvelle tentative, "
+            "veille précédente gardée."
+        )
+        return
 
     contenu = json.dumps(veille, ensure_ascii=False, indent=2).encode("utf-8")
     jour = maintenant.strftime("%Y-%m-%d")

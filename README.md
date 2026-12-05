@@ -210,8 +210,10 @@ python -m veille_agent --publish-path /chemin/vers/vault
 # Veille du jour : trois sujets avec recherche web, écrits dans
 # data/quotidien/ (veille.json + AAAA-MM-JJ.json), déposés par WebDAV si
 # VEILLE_JSON_URL est défini, et conservés dans la table `entrees`.
-# Exclusif du run hebdomadaire et de --recap ; code de sortie 1 en cas d'échec
-# (la veille précédente reste intacte).
+# Exclusif du run hebdomadaire et de --recap ; un tour suspendu de la recherche
+# web est repris, la génération est refaite une fois, et sans sujet exploitable
+# la veille précédente est gardée avec un avertissement (code de sortie 0) ;
+# les vraies erreurs (modèle absent, WebDAV) donnent le code 1.
 python -m veille_agent --quotidien
 
 # Combinaison
