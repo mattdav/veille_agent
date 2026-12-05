@@ -6,6 +6,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace as N
+from typing import Any
 
 import httpx
 import pytest
@@ -19,16 +20,28 @@ PREC = {"generated_at": "x", "items": [{"topic": "ancien"}], "recent_topics": ["
 
 
 class Client:
-    """Faux client Anthropic."""
+    """Faux client Anthropic ; ``reponses`` rend une suite avec ``stop_reason``."""
 
-    def __init__(self, texte: str = "", erreur: Exception | None = None) -> None:
+    def __init__(
+        self,
+        texte: str = "",
+        erreur: Exception | None = None,
+        reponses: list[tuple[str, str]] | None = None,
+    ) -> None:
         self.texte, self.erreur, self.appel = texte, erreur, {}
+        self.reponses, self.appels = list(reponses or []), 0
+        self.vus: list[list[Any]] = []
         self.messages = self
 
     def create(self, **kw: object) -> N:
         self.appel = kw
+        self.appels += 1
+        self.vus.append(list(kw["messages"]))
         if self.erreur:
             raise self.erreur
+        if self.reponses:
+            texte, arret = self.reponses.pop(0)
+            return N(content=[N(type="text", text=texte)], stop_reason=arret)
         return N(content=[N(type="text", text=self.texte)])
 
 
@@ -70,6 +83,32 @@ def test_generer_fenetre_limitee() -> None:
 def test_generer_echec_preserve_precedente(client: Client) -> None:
     veille, ok = q.generer(client, "m", PREC, MAINTENANT)
     assert not ok and veille is PREC
+
+
+def test_generer_reprend_apres_pause_turn() -> None:
+    client = Client(
+        reponses=[("en cours", "pause_turn"), (json.dumps(_items()), "end_turn")]
+    )
+    veille, ok = q.generer(client, "m", PREC, MAINTENANT)
+    assert ok and len(veille["items"]) == 3
+    assert client.appels == 2
+    assert [m["role"] for m in client.vus[1]] == ["user", "assistant"]
+    assert client.vus[1][1]["content"][0].text == "en cours"
+
+
+def test_generer_reprises_plafonnees() -> None:
+    client = Client(reponses=[("x", "pause_turn")] * 10)
+    veille, ok = q.generer(client, "m", PREC, MAINTENANT)
+    assert not ok and veille is PREC
+    assert client.appels == 1 + q.REPRISES_MAX
+
+
+def test_generer_journalise_motif_arret(caplog: pytest.LogCaptureFixture) -> None:
+    client = Client(reponses=[("aucun tableau ici", "max_tokens")])
+    with caplog.at_level("WARNING"):
+        _, ok = q.generer(client, "m", PREC, MAINTENANT)
+    assert not ok
+    assert "max_tokens" in caplog.text and "aucun tableau ici" in caplog.text
 
 
 def test_lire_webdav() -> None:
@@ -157,17 +196,33 @@ def test_run_quotidien_webdav(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
     assert len(envoyes) == 1
 
 
-def test_run_quotidien_echec_ne_touche_rien(
+def test_run_quotidien_reessaie_une_fois(
     monkeypatch: MonkeyPatch, tmp_path: Path
 ) -> None:
     _env(monkeypatch, "https://nc.test/v")
+    monkeypatch.setattr(main_module, "ATTENTE_REESSAI_S", 0)
+    monkeypatch.setattr(main_module, "lire_webdav", lambda *_a: dict(PREC))
+    client = Client(reponses=[("rien", "end_turn"), (json.dumps(_items()), "end_turn")])
+    monkeypatch.setattr(main_module.anthropic, "Anthropic", lambda: client)
+    publie: list[bytes] = []
+    monkeypatch.setattr(main_module, "publier_webdav", lambda c, *_a: publie.append(c))
+    main_module.run_quotidien(tmp_path, str(tmp_path / "w.db"))
+    assert client.appels == 2 and len(publie) == 1
+
+
+def test_run_quotidien_echec_ne_touche_rien(
+    monkeypatch: MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _env(monkeypatch, "https://nc.test/v")
+    monkeypatch.setattr(main_module, "ATTENTE_REESSAI_S", 0)
     monkeypatch.setattr(main_module, "lire_webdav", lambda *_a: dict(PREC))
     monkeypatch.setattr(main_module.anthropic, "Anthropic", lambda: Client("rien"))
     publie = []
     monkeypatch.setattr(main_module, "publier_webdav", lambda *_a: publie.append(1))
-    with pytest.raises(RuntimeError):
+    with caplog.at_level("WARNING"):
         main_module.run_quotidien(tmp_path, str(tmp_path / "w.db"))
     assert not publie and not (tmp_path / "quotidien" / "veille.json").exists()
+    assert "aucune veille du jour après nouvelle tentative" in caplog.text
 
 
 def test_run_quotidien_modele_obligatoire(
@@ -188,6 +243,21 @@ def test_main_quotidien(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("VEILLE_PROFIL", str(tmp_path / "p.yaml"))
     main_module.main()
     assert appels == [tmp_path]
+
+
+def test_main_quotidien_sans_sujet_code_0(
+    monkeypatch: MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["veille_agent", "--quotidien"])
+    monkeypatch.setattr(main_module, "_setup_logging", lambda *_: None)
+    monkeypatch.setattr(main_module, "load_profile", lambda *_: None)
+    monkeypatch.setattr(main_module, "ATTENTE_REESSAI_S", 0)
+    _env(monkeypatch, None)
+    client = Client("rien")
+    monkeypatch.setattr(main_module.anthropic, "Anthropic", lambda: client)
+    monkeypatch.setenv("VEILLE_DATA_DIR", str(tmp_path))
+    main_module.main()
+    assert client.appels == 2
 
 
 def test_main_quotidien_echec_code_1(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:

@@ -13,6 +13,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 FENETRE_SUJETS = 24
+REPRISES_MAX = 3
 _CHAMPS = ("topic", "title", "summary", "action", "url")
 _VIDE: dict[str, Any] = {"generated_at": "", "items": [], "recent_topics": []}
 
@@ -91,6 +92,8 @@ def generer(
     Returns:
         ``(veille, True)`` en cas de succès ; ``(precedente, False)``, sans
         la modifier, si l'appel échoue ou si aucun sujet n'est exploitable.
+        Un tour suspendu (``pause_turn``) est repris au plus ``REPRISES_MAX``
+        fois.
 
     Examples:
         >>> from types import SimpleNamespace as N
@@ -104,22 +107,41 @@ def generer(
     """
     recents: list[str] = list(precedente.get("recent_topics", []))
     prompt = construire_prompt(maintenant.strftime("%d/%m/%Y"), recents)
+    messages: list[anthropic.types.MessageParam] = [{"role": "user", "content": prompt}]
+    reprises = 0
     try:
-        reponse = client.messages.create(
-            model=modele,
-            max_tokens=3000,
-            tools=[
-                {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}
-            ],
-            messages=[{"role": "user", "content": prompt}],
-        )
+        while True:
+            reponse = client.messages.create(
+                model=modele,
+                max_tokens=3000,
+                tools=[
+                    {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}
+                ],
+                messages=messages,
+            )
+            if (
+                getattr(reponse, "stop_reason", None) != "pause_turn"
+                or reprises >= REPRISES_MAX
+            ):
+                break
+            reprises += 1
+            messages = [
+                *messages,
+                {"role": "assistant", "content": reponse.content},
+            ]
         texte = "".join(b.text for b in reponse.content if b.type == "text")
         items = _lire_items(texte)
     except Exception:
         logger.exception("quotidien: génération impossible, veille précédente gardée.")
         return precedente, False
     if not items:
-        logger.warning("quotidien: aucun sujet exploitable, veille précédente gardée.")
+        logger.warning(
+            "quotidien: aucun sujet exploitable (stop_reason=%s, reprises=%d, "
+            "texte: %s), veille précédente gardée.",
+            getattr(reponse, "stop_reason", None),
+            reprises,
+            texte[:300] or "texte vide",
+        )
         return precedente, False
     nouveaux = [i["topic"] or i["title"] for i in items]
     return {
