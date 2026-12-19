@@ -14,6 +14,7 @@ from pytest import MonkeyPatch
 
 import veille_agent.__main__ as main_module
 from veille_agent.bin import quotidien as q
+from veille_agent.bin import telegram
 
 MAINTENANT = datetime(2026, 12, 3, 6, 30)
 PREC = {"generated_at": "x", "items": [{"topic": "ancien"}], "recent_topics": ["a"]}
@@ -179,6 +180,34 @@ def test_run_quotidien_local(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
     assert len(list((tmp_path / "quotidien").glob("2*.json"))) == 1
     # second passage : repart de la veille locale
     main_module.run_quotidien(tmp_path, str(tmp_path / "w.db"))
+
+
+def test_quotidien_envoie_un_message_par_sujet(
+    monkeypatch: MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, None)
+    monkeypatch.setenv("TELEGRAM_VEILLE_JETON", "jeton")
+    monkeypatch.setenv("TELEGRAM_VEILLE_CHAT", "chat")
+    messages: list[dict[str, Any]] = []
+
+    def handler(requete: httpx.Request) -> httpx.Response:
+        messages.append(json.loads(requete.content))
+        return httpx.Response(200, json={"ok": True})
+
+    vrai_client = httpx.Client
+    monkeypatch.setattr(
+        telegram.httpx,
+        "Client",
+        lambda **kw: vrai_client(transport=httpx.MockTransport(handler)),
+    )
+    main_module.run_quotidien(tmp_path, str(tmp_path / "w.db"))
+    assert len(messages) == 3
+    assert all(m["reply_markup"]["inline_keyboard"] for m in messages)
+    uids = [
+        r[0] for r in sqlite3.connect(tmp_path / "w.db").execute("SELECT uid FROM entrees")
+    ]
+    datas = {m["reply_markup"]["inline_keyboard"][0][0]["callback_data"] for m in messages}
+    assert datas == {"veille:" + u[:16] for u in uids}
 
 
 def test_run_quotidien_webdav(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:

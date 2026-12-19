@@ -219,6 +219,24 @@ def publier_webdav(
     reponse.raise_for_status()
 
 
+def uid_entree(item: dict[str, str]) -> str:
+    """Calcule l'``uid`` d'un sujet : SHA-256 de son URL, sinon de son titre.
+
+    Args:
+        item: Sujet (champs ``url`` et ``title``).
+
+    Returns:
+        L'empreinte hexadécimale de 64 caractères.
+
+    Examples:
+        >>> len(uid_entree({"title": "T"}))
+        64
+    """
+    return hashlib.sha256(
+        (item.get("url", "") or item.get("title", "")).encode()
+    ).hexdigest()
+
+
 def enregistrer_entrees(
     items: list[dict[str, str]], source: str, date: str, db_path: str
 ) -> int:
@@ -249,7 +267,7 @@ def enregistrer_entrees(
         avant = conn.total_changes
         for i in items:
             url, titre = i.get("url", ""), i.get("title", "")
-            uid = hashlib.sha256((url or titre).encode()).hexdigest()
+            uid = uid_entree(i)
             conn.execute(
                 "INSERT OR IGNORE INTO entrees VALUES (?, ?, ?, ?, ?, ?)",
                 (uid, date, source, titre, i.get("summary", ""), url),
