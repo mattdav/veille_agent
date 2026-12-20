@@ -76,6 +76,7 @@ addopts = [
     "--cov-report=html",
 ]
 pythonpath = ["."]
+log_format = "%(name)s:%(filename)s:%(lineno)d %(levelname)s %(message)s"
 
 [tool.coverage.run]
 source = ["src/veille_agent"]
@@ -108,6 +109,13 @@ packages = ["src/veille_agent"]
 "src/veille_agent/config/profile.yaml" = "veille_agent/config/profile.yaml"
 
 [dependency-groups]
+dev = [
+    "invoke>=2.2.0",
+    "pytest-cov>=7.1.0",
+    "types-pyyaml>=6.0.12",
+    "mypy>=1.20.0",
+    "ruff>=0.15.10",
+]
 lint = [
     "mypy>=1.20.0",
     "ruff>=0.15.10",

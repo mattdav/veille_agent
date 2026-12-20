@@ -1,6 +1,8 @@
 """Tests pour __main__.py."""
 
+import json
 import logging
+import re
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -146,6 +148,64 @@ def test_run_full_pipeline_without_deepdive_or_email(
 
     assert result == [scored]
     mocked_deepdives.assert_not_called()
+
+
+def _run_export(tmp_path: Path, monkeypatch: MonkeyPatch, **kw: Path) -> None:
+    monkeypatch.setenv("CLAUDE_MODEL_BATCH", "claude-haiku-4-5")
+    raw = [
+        RawItem(title=f"dbt a{i}", url=f"https://x.com/{i}", source="Src", summary="dbt")
+        for i in range(3)
+    ]
+    scored = [
+        ScoredItem(
+            item=r,
+            relevance=note,
+            summary_fr="res",
+            poc_idea="poc",
+            tags=["dbt"],
+            why_relevant="pq",
+            deepdive="dd",
+        )
+        for r, note in zip(raw, (5.9, 6.0, 9.0), strict=True)
+    ]
+    with (
+        patch.object(main_module, "collect_rss", return_value=raw),
+        patch.object(main_module, "fetch_fulltext", return_value=""),
+        patch.object(main_module, "analyze_batch", return_value=scored),
+        patch.object(main_module, "generate_html_briefing", return_value=""),
+        patch.object(main_module, "generate_markdown_briefing", return_value=""),
+    ):
+        main_module.run(
+            profile=_profile(),
+            db_path=str(tmp_path / "watch.db"),
+            output_dir=tmp_path / "briefings",
+            enable_deepdive=False,
+            **kw,
+        )
+
+
+def test_export_semaine_seuil_et_champs(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Seuls les articles >= threshold sont exportés, avec tous les champs."""
+    _run_export(tmp_path, monkeypatch, export_semaine=tmp_path / "export")
+    (fichier,) = (tmp_path / "export").iterdir()
+    assert re.fullmatch(r"semaine-\d{4}-W\d{2}\.json", fichier.name)
+    articles = json.loads(fichier.read_text("utf-8"))
+    assert [a["note"] for a in articles] == [6.0, 9.0]
+    assert set(articles[0]) == {
+        "uid", "titre", "url", "source", "note", "resume",
+        "idee_poc", "tags", "pourquoi", "deepdive",
+    }  # fmt: skip
+    assert articles[0]["titre"] == "dbt a1" and articles[0]["tags"] == ["dbt"]
+
+
+def test_sans_export_semaine_aucun_fichier(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Sans --export-semaine, aucun fichier JSON n'est écrit."""
+    _run_export(tmp_path, monkeypatch)
+    assert list(tmp_path.rglob("semaine-*.json")) == []
 
 
 def test_main_dispatches_recap(monkeypatch: MonkeyPatch) -> None:

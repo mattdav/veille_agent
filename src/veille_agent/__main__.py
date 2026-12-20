@@ -10,7 +10,8 @@ Usage::
     python -m veille_agent --dry-run          # collecte + filtre sans Claude
     python -m veille_agent --email a@b.com    # avec envoi Gmail
     python -m veille_agent --recap            # recap mensuel uniquement
-    python -m veille_agent --quotidien        # veille du jour (WebDAV)
+    python -m veille_agent --quotidien        # veille du jour (WebDAV, Telegram)
+    python -m veille_agent --export-semaine D # exporte les articles retenus en JSON
     python -m veille_agent --no-deepdive      # désactiver le deepdive
     python -m veille_agent --no-youtube       # désactiver YouTube
 """
@@ -39,6 +40,7 @@ from veille_agent.bin.collector import (
     deduplicate,
     mark_seen,
 )
+from veille_agent.bin.export import exporter_semaine
 from veille_agent.bin.filter import pre_filter
 from veille_agent.bin.mailer import send_email
 from veille_agent.bin.profile import UserProfile, load_profile
@@ -51,6 +53,7 @@ from veille_agent.bin.quotidien import (
 )
 from veille_agent.bin.reader import fetch_fulltext
 from veille_agent.bin.recap import generate_monthly_recap, persist_scored_items
+from veille_agent.bin.telegram import envoyer_veille
 from veille_agent.bin.youtube import collect_youtube
 
 load_dotenv()
@@ -115,6 +118,7 @@ def run(
     dry_run: bool = False,
     enable_youtube: bool = True,
     enable_deepdive: bool = True,
+    export_semaine: Path | None = None,
 ) -> list[ScoredItem]:
     """Exécute le pipeline hebdomadaire complet.
 
@@ -128,6 +132,8 @@ def run(
         dry_run: Collecte et filtre sans appeler Claude ni écrire en base.
         enable_youtube: Active la collecte YouTube (nécessite YOUTUBE_API_KEY).
         enable_deepdive: Active les deepdives pour les articles score >= 9.
+        export_semaine: Si fourni, écrit les articles retenus (note >=
+            ``profile.threshold``) dans ``semaine-<AAAA>-W<WW>.json`` de ce dossier.
 
     Returns:
         Liste des :class:`~veille_agent.bin.analyst.ScoredItem` produits.
@@ -207,6 +213,9 @@ def run(
     mark_seen(items, db_path)
     persist_scored_items(scored_all, stem, db_path, threshold=profile.threshold)
 
+    if export_semaine:
+        exporter_semaine(scored_all, export_semaine, profile.threshold, date.today())
+
     if email_to:
         send_email(html, to=email_to, subject=f"Veille tech {stem}")
 
@@ -266,6 +275,7 @@ def run_quotidien(data_path: Path, db_path: str) -> None:
     (dossier / f"{jour}.json").write_bytes(contenu)
     ajoutees = enregistrer_entrees(veille["items"], "brief", jour, db_path)
     print(f"Veille du jour : {len(veille['items'])} sujets, {ajoutees} nouveaux.")
+    envoyer_veille(veille["items"])
 
 
 def main() -> None:
@@ -323,6 +333,11 @@ def main() -> None:
         action="store_true",
         help="Générer la veille du jour (veille.json, WebDAV) sans run hebdomadaire",
     )
+    parser.add_argument(
+        "--export-semaine",
+        metavar="DOSSIER",
+        help="Écrire les articles retenus dans DOSSIER/semaine-<AAAA>-W<WW>.json",
+    )
     args = parser.parse_args()
     if args.quotidien and (args.recap or args.dry_run):
         parser.error("--quotidien est exclusif de --recap et --dry-run")
@@ -368,6 +383,9 @@ def main() -> None:
                 dry_run=args.dry_run,
                 enable_youtube=not args.no_youtube,
                 enable_deepdive=not args.no_deepdive,
+                export_semaine=(
+                    Path(args.export_semaine) if args.export_semaine else None
+                ),
             )
     except Exception:
         logging.exception("Erreur fatale lors de l'exécution de l'agent.")

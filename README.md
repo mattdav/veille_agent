@@ -166,6 +166,7 @@ variables. Le fichier `.env` est chargé automatiquement au démarrage via
 | `GMAIL_FROM` | Non | Adresse Gmail expéditrice (ex: `vous@gmail.com`) |
 | `GMAIL_APP_PASSWORD` | Non | Mot de passe d'application Gmail — 16 caractères, sans espaces |
 | `GITHUB_TOKEN` | Non | Token GitHub — augmente la limite de l'API de 60 à 5 000 req/h (utile si > 10 topics) |
+| `TELEGRAM_VEILLE_JETON` / `TELEGRAM_VEILLE_CHAT` | Non | Jeton du bot et chat cible de la veille du jour sur Telegram (si l'un manque : aucun envoi, avertissement) |
 | `PUBLISH_PATH` | Non | Répertoire secondaire de copie du briefing markdown (ex: vault Obsidian) |
 
 Exemple de fichier `.env` :
@@ -214,7 +215,16 @@ python -m veille_agent --publish-path /chemin/vers/vault
 # web est repris, la génération est refaite une fois, et sans sujet exploitable
 # la veille précédente est gardée avec un avertissement (code de sortie 0) ;
 # les vraies erreurs (modèle absent, WebDAV) donnent le code 1.
+# Si TELEGRAM_VEILLE_JETON et TELEGRAM_VEILLE_CHAT sont définis, chaque sujet
+# part ensuite sur Telegram (un message par sujet, bouton « Pour le researcher »
+# dont callback_data = `veille:` + 16 premiers caractères de l'uid de `entrees`) ;
+# un échec d'envoi est un avertissement, sans effet sur la publication.
 python -m veille_agent --quotidien
+
+# Exporter les articles retenus de la semaine (note >= profile.threshold) dans
+# DOSSIER/semaine-AAAA-WWW.json (semaine ISO ; écriture atomique) : uid, titre,
+# url, source, note, resume, idee_poc, tags, pourquoi, deepdive.
+python -m veille_agent --export-semaine /chemin/vers/dossier
 
 # Combinaison
 python -m veille_agent --email vous@gmail.com --output-dir ./sorties
