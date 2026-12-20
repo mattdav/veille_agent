@@ -76,6 +76,7 @@ addopts = [
     "--cov-report=html",
 ]
 pythonpath = ["."]
+log_format = "%(name)s:%(filename)s:%(lineno)d %(levelname)s %(message)s"
 
 [tool.coverage.run]
 source = ["src/veille_agent"]
