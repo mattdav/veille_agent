@@ -67,7 +67,7 @@ def test_generer_succes_nettoie_les_items() -> None:
     assert set(veille["items"][0]) == {"topic", "title", "summary", "action", "url"}
     assert veille["items"][0]["title"] == "Titre 0"
     assert veille["recent_topics"][-1] == "a"
-    assert client.appel["max_tokens"] == 3000
+    assert client.appel["max_tokens"] == 8000
 
 
 def test_generer_fenetre_limitee() -> None:

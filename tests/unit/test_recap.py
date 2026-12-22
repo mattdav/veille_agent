@@ -30,6 +30,7 @@ def _profile() -> UserProfile:
 
 def _fake_text_response(text: str) -> MagicMock:
     block = MagicMock()
+    block.type = "text"
     block.text = text
     response = MagicMock()
     response.content = [block]
@@ -113,3 +114,25 @@ def test_generate_monthly_recap_invalid_json_returns_empty(
     with patch("veille_agent.bin.recap._get_client", return_value=fake_client):
         result = generate_monthly_recap(db_path, _profile(), tmp_path, since_weeks=52)
     assert result == []
+
+
+def test_recap_ignore_le_bloc_thinking(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Un bloc thinking en tête de réponse ne doit pas casser le recap."""
+    monkeypatch.setenv("CLAUDE_MODEL_DEEPDIVE", "claude-sonnet-5-6")
+    db_path = str(tmp_path / "watch.db")
+    raw = RawItem(title="t", url="https://x.com", source="s")
+    scored = ScoredItem(item=raw, relevance=9.0, summary_fr="ok", poc_idea="")
+    persist_scored_items([scored], _current_week_label(), db_path, threshold=6.0)
+
+    trends = [{"title": "T", "description": "D", "why_matters": "W"}]
+    response = _fake_text_response(json.dumps(trends))
+    thinking = MagicMock()
+    thinking.type = "thinking"
+    response.content.insert(0, thinking)
+    fake_client = MagicMock()
+    fake_client.messages.create.return_value = response
+    with patch("veille_agent.bin.recap._get_client", return_value=fake_client):
+        result = generate_monthly_recap(db_path, _profile(), tmp_path, since_weeks=52)
+    assert result == trends

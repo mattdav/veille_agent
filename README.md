@@ -156,9 +156,9 @@ variables. Le fichier `.env` est chargé automatiquement au démarrage via
 | Variable | Obligatoire | Description |
 |----------|-------------|-------------|
 | `ANTHROPIC_API_KEY` | **Oui** | Clé API Anthropic — obtenir sur [console.anthropic.com](https://console.anthropic.com/) |
-| `CLAUDE_MODEL_BATCH` | **Oui** | Modèle Claude pour le scoring/tagging en masse (ex: `claude-haiku-4-5`) |
-| `CLAUDE_MODEL_DEEPDIVE` | **Oui** | Modèle Claude pour les deepdives et le recap mensuel (ex: `claude-sonnet-5`) |
-| `CLAUDE_MODEL_QUOTIDIEN` | Oui pour `--quotidien` | Modèle Claude de la veille du jour (ex: `claude-haiku-4-5`) |
+| `CLAUDE_MODEL_BATCH` | **Oui** | Modèle Claude pour le scoring/tagging en masse (ex: `claude-haiku-5-5`) |
+| `CLAUDE_MODEL_DEEPDIVE` | **Oui** | Modèle Claude pour les deepdives et le recap mensuel (ex: `claude-sonnet-5-6`) |
+| `CLAUDE_MODEL_QUOTIDIEN` | Oui pour `--quotidien` | Modèle Claude de la veille du jour (ex: `claude-haiku-5-5`) |
 | `VEILLE_JSON_URL` | Non | URL WebDAV de `veille.json` (lue puis publiée par `--quotidien`) |
 | `NEXTCLOUD_USER` / `NEXTCLOUD_APP_PASSWORD` | Non | Identifiants WebDAV (authentification basique) |
 | `VEILLE_DATA_DIR` / `VEILLE_LOG_DIR` / `VEILLE_CONFIG_DIR` | Non | Dossiers d'exécution hors du paquet |
@@ -172,8 +172,8 @@ variables. Le fichier `.env` est chargé automatiquement au démarrage via
 Exemple de fichier `.env` :
 ```dotenv
 ANTHROPIC_API_KEY=sk-ant-...
-CLAUDE_MODEL_BATCH=claude-haiku-4-5
-CLAUDE_MODEL_DEEPDIVE=claude-sonnet-5
+CLAUDE_MODEL_BATCH=claude-haiku-5-5
+CLAUDE_MODEL_DEEPDIVE=claude-sonnet-5-6
 GMAIL_FROM=vous@gmail.com
 GMAIL_APP_PASSWORD=abcdabcdabcdabcd
 GITHUB_TOKEN=ghp_...
