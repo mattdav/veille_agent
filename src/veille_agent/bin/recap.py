@@ -6,11 +6,14 @@ import os
 import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from anthropic.types import TextBlock
-
-from veille_agent.bin.analyst import ANALYST_SYSTEM, ScoredItem, _get_client
+from veille_agent.bin.analyst import (
+    ANALYST_SYSTEM,
+    ScoredItem,
+    _get_client,
+    extract_text,
+)
 from veille_agent.bin.profile import UserProfile
 
 _RECAP_SYSTEM = (
@@ -255,12 +258,12 @@ def generate_monthly_recap(
     prompt = _build_recap_prompt(articles, profile, since_weeks)
     response = _get_client().messages.create(
         model=os.environ["CLAUDE_MODEL_DEEPDIVE"],
-        max_tokens=3000,
+        max_tokens=8000,
         system=_RECAP_SYSTEM,
         messages=[{"role": "user", "content": prompt}],
     )
 
-    raw_text = cast(TextBlock, response.content[0]).text
+    raw_text = extract_text(response, "generate_monthly_recap")
 
     try:
         trends: list[dict[str, Any]] = json.loads(raw_text)

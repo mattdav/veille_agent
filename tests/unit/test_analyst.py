@@ -25,10 +25,17 @@ def _profile() -> UserProfile:
 
 def _fake_text_response(text: str) -> MagicMock:
     block = MagicMock()
+    block.type = "text"
     block.text = text
     response = MagicMock()
     response.content = [block]
     return response
+
+
+def _thinking_block() -> MagicMock:
+    block = MagicMock()
+    block.type = "thinking"
+    return block
 
 
 def test_analyze_batch_success() -> None:
@@ -131,3 +138,32 @@ def test_run_deepdives_runs_for_candidates_above_threshold() -> None:
         )
     mocked_deepdive.assert_called_once()
     assert result[0].deepdive == "Analyse."
+
+
+def test_analyze_batch_ignore_le_bloc_thinking() -> None:
+    """Un bloc thinking en tête de réponse ne doit pas gêner la lecture."""
+    item = RawItem(title="t", url="https://x.com", source="s", summary="résumé")
+    payload = json.dumps([{"id": item.uid, "relevance": 8, "summary_fr": "ok"}])
+    response = _fake_text_response(payload)
+    response.content.insert(0, _thinking_block())
+    fake_client = MagicMock()
+    fake_client.messages.create.return_value = response
+    with patch("veille_agent.bin.analyst._get_client", return_value=fake_client):
+        result = analyze_batch([item], _profile(), {}, model="claude-haiku-5-5")
+    assert [r.relevance for r in result] == [8.0]
+
+
+def test_analyze_batch_sans_bloc_texte_ignore_le_lot(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Sans bloc text, le lot est ignoré avec un avertissement (max_tokens dit)."""
+    item = RawItem(title="t", url="https://x.com", source="s")
+    response = MagicMock()
+    response.content = [_thinking_block()]
+    response.stop_reason = "max_tokens"
+    fake_client = MagicMock()
+    fake_client.messages.create.return_value = response
+    with patch("veille_agent.bin.analyst._get_client", return_value=fake_client):
+        result = analyze_batch([item], _profile(), {}, model="claude-haiku-5-5")
+    assert result == []
+    assert "max_tokens" in caplog.text and "vide" in caplog.text

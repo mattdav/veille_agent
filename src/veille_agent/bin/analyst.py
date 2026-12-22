@@ -3,10 +3,9 @@
 import json
 import logging
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any
 
 import anthropic
-from anthropic.types import TextBlock
 
 from veille_agent.bin.collector import RawItem
 from veille_agent.bin.profile import UserProfile
@@ -33,6 +32,35 @@ def _get_client() -> anthropic.Anthropic:
     if _client is None:
         _client = anthropic.Anthropic()
     return _client
+
+
+def extract_text(response: Any, origine: str, sep: str = "") -> str:
+    """Rend le texte des seuls blocs ``text`` d'une réponse Claude.
+
+    Les blocs ``thinking`` ou ``tool_use`` sont ignorés. Une réponse coupée
+    par ``max_tokens`` donne un avertissement.
+
+    Args:
+        response: Réponse de l'API Messages.
+        origine: Nom de l'appelant, repris dans l'avertissement.
+        sep: Séparateur entre blocs ``text``.
+
+    Returns:
+        Le texte concaténé, vide s'il n'y a aucun bloc ``text``.
+
+    Examples:
+        >>> from types import SimpleNamespace as N
+        >>> r = N(stop_reason="end_turn", content=[
+        ...     N(type="thinking", thinking="..."), N(type="text", text="ok")])
+        >>> extract_text(r, "test")
+        'ok'
+    """
+    if getattr(response, "stop_reason", None) == "max_tokens":
+        logging.warning(
+            "%s: réponse coupée par max_tokens, la réflexion a pu consommer le budget.",
+            origine,
+        )
+    return sep.join(b.text for b in response.content if b.type == "text")
 
 
 @dataclass
@@ -200,12 +228,12 @@ def analyze_batch(
 
     response = _get_client().messages.create(
         model=model,
-        max_tokens=4000,
+        max_tokens=16000,
         system=ANALYST_SYSTEM,
         messages=[{"role": "user", "content": prompt}],
     )
 
-    raw_text = _strip_fences(cast(TextBlock, response.content[0]).text)
+    raw_text = _strip_fences(extract_text(response, "analyze_batch"))
 
     if not raw_text:
         logging.warning("analyze_batch: réponse Claude vide — batch ignoré.")
@@ -301,14 +329,12 @@ def deepdive(
     try:
         response = _get_client().messages.create(
             model=model,
-            max_tokens=2000,
+            max_tokens=8000,
             system=_DEEPDIVE_SYSTEM,
             tools=[{"type": "web_search_20250305", "name": "web_search"}],
             messages=[{"role": "user", "content": prompt}],
         )
-        # Récupérer uniquement les blocs de type "text" (ignorer tool_use/tool_result)
-        text_blocks = [block.text for block in response.content if block.type == "text"]
-        return "\n\n".join(text_blocks).strip()
+        return extract_text(response, "deepdive", sep="\n\n").strip()
 
     except anthropic.APIError as exc:
         logging.warning(

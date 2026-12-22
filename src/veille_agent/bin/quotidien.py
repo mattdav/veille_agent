@@ -113,7 +113,7 @@ def generer(
         while True:
             reponse = client.messages.create(
                 model=modele,
-                max_tokens=3000,
+                max_tokens=8000,
                 tools=[
                     {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}
                 ],
