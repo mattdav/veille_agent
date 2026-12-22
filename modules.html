@@ -64,6 +64,7 @@
 </li>
 <li class="toctree-l3"><a class="reference internal" href="#veille_agent.bin.analyst.analyze_batch"><code class="docutils literal notranslate"><span class="pre">analyze_batch()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#veille_agent.bin.analyst.deepdive"><code class="docutils literal notranslate"><span class="pre">deepdive()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#veille_agent.bin.analyst.extract_text"><code class="docutils literal notranslate"><span class="pre">extract_text()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#veille_agent.bin.analyst.run_deepdives"><code class="docutils literal notranslate"><span class="pre">run_deepdives()</span></code></a></li>
 </ul>
 </li>
@@ -393,6 +394,34 @@ variable d’environnement <code class="docutils literal notranslate"><span clas
 <span class="gp">&gt;&gt;&gt; </span><span class="n">si</span> <span class="o">=</span> <span class="n">ScoredItem</span><span class="p">(</span><span class="n">item</span><span class="o">=</span><span class="n">raw</span><span class="p">,</span> <span class="n">relevance</span><span class="o">=</span><span class="mf">9.0</span><span class="p">,</span> <span class="n">summary_fr</span><span class="o">=</span><span class="s2">&quot;ok&quot;</span><span class="p">,</span> <span class="n">poc_idea</span><span class="o">=</span><span class="s2">&quot;&quot;</span><span class="p">)</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="nb">isinstance</span><span class="p">(</span><span class="n">deepdive</span><span class="o">.</span><span class="vm">__doc__</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
 <span class="go">True</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="veille_agent.bin.analyst.extract_text">
+<span class="sig-prename descclassname"><span class="pre">veille_agent.bin.analyst.</span></span><span class="sig-name descname"><span class="pre">extract_text</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">response</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origine</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sep</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#veille_agent.bin.analyst.extract_text" title="Link to this definition"></a></dt>
+<dd><p>Rend le texte des seuls blocs <code class="docutils literal notranslate"><span class="pre">text</span></code> d’une réponse Claude.</p>
+<p>Les blocs <code class="docutils literal notranslate"><span class="pre">thinking</span></code> ou <code class="docutils literal notranslate"><span class="pre">tool_use</span></code> sont ignorés. Une réponse coupée
+par <code class="docutils literal notranslate"><span class="pre">max_tokens</span></code> donne un avertissement.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>response</strong> – Réponse de l’API Messages.</p></li>
+<li><p><strong>origine</strong> – Nom de l’appelant, repris dans l’avertissement.</p></li>
+<li><p><strong>sep</strong> – Séparateur entre blocs <code class="docutils literal notranslate"><span class="pre">text</span></code>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Le texte concaténé, vide s’il n’y a aucun bloc <code class="docutils literal notranslate"><span class="pre">text</span></code>.</p>
+</dd>
+</dl>
+<p class="rubric">Examples</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">types</span><span class="w"> </span><span class="kn">import</span> <span class="n">SimpleNamespace</span> <span class="k">as</span> <span class="n">N</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">r</span> <span class="o">=</span> <span class="n">N</span><span class="p">(</span><span class="n">stop_reason</span><span class="o">=</span><span class="s2">&quot;end_turn&quot;</span><span class="p">,</span> <span class="n">content</span><span class="o">=</span><span class="p">[</span>
+<span class="gp">... </span>    <span class="n">N</span><span class="p">(</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;thinking&quot;</span><span class="p">,</span> <span class="n">thinking</span><span class="o">=</span><span class="s2">&quot;...&quot;</span><span class="p">),</span> <span class="n">N</span><span class="p">(</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;text&quot;</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="s2">&quot;ok&quot;</span><span class="p">)])</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">extract_text</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="s2">&quot;test&quot;</span><span class="p">)</span>
+<span class="go">&#39;ok&#39;</span>
 </pre></div>
 </div>
 </dd></dl>
