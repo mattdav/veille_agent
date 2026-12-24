@@ -4,9 +4,11 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 from pytest import MonkeyPatch
 
@@ -14,7 +16,9 @@ from veille_agent import __main__ as main_module
 from veille_agent.bin.analyst import ScoredItem
 from veille_agent.bin.collector import RawItem
 from veille_agent.bin.profile import UserProfile
+from veille_agent.bin.telegram import envoyer_veille
 
+JETON_FACTICE = "000000:jeton-factice"
 
 def _profile(**overrides: object) -> UserProfile:
     base: dict[str, object] = {
@@ -52,6 +56,68 @@ def test_setup_logging_creates_log_file(tmp_path: Path) -> None:
         for handler in list(root.handlers):
             if handler not in before:
                 root.removeHandler(handler)
+
+
+@pytest.fixture
+def journal(tmp_path: Path) -> Iterator[Path]:
+    """Configure le journal dans ``tmp_path`` puis restaure les loggers."""
+    loggers = [logging.getLogger(n) for n in (None, "httpx", "httpcore")]
+    avant = list(loggers[0].handlers)
+    niveaux = [logger.level for logger in loggers]
+    main_module._setup_logging(tmp_path)
+    try:
+        yield tmp_path / "app.log"
+    finally:
+        for handler in list(loggers[0].handlers):
+            if handler not in avant:
+                loggers[0].removeHandler(handler)
+                handler.close()
+        for logger, niveau in zip(loggers, niveaux, strict=True):
+            logger.setLevel(niveau)
+
+
+def test_journal_sans_jeton_apres_un_envoi_telegram(
+    journal: Path, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TELEGRAM_VEILLE_JETON", JETON_FACTICE)
+    monkeypatch.setenv("TELEGRAM_VEILLE_CHAT", "chat")
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"ok": True}))
+    with httpx.Client(transport=transport) as client:
+        assert envoyer_veille([{"title": "T"}], client) == 1
+    logging.getLogger("veille_agent").debug("témoin")
+
+    contenu = journal.read_text()
+    assert "témoin" in contenu  # le niveau DEBUG du projet ne change pas
+    assert JETON_FACTICE not in contenu
+    assert f"/bot{JETON_FACTICE}" not in contenu
+
+
+def test_journal_masque_un_jeton_dans_un_message(
+    journal: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # le handler console est lié au stderr d'avant capsys : on le redirige
+    for handler in logging.getLogger().handlers:
+        if type(handler) is logging.StreamHandler:
+            handler.setStream(sys.stderr)
+    logging.getLogger("tiers").warning(
+        "POST %s", f"https://api.telegram.org/bot{JETON_FACTICE}/sendMessage"
+    )
+
+    for sortie in (journal.read_text(), capsys.readouterr().err):
+        assert "api.telegram.org/bot***/sendMessage" in sortie
+        assert JETON_FACTICE not in sortie
+
+
+def test_journal_masque_un_jeton_dans_une_exception(journal: Path) -> None:
+    try:
+        raise RuntimeError(f"https://api.telegram.org/bot{JETON_FACTICE}/getMe")
+    except RuntimeError:
+        logging.getLogger("tiers").exception("échec")
+
+    contenu = journal.read_text()
+    assert "Traceback" in contenu
+    assert "api.telegram.org/bot***/getMe" in contenu
+    assert JETON_FACTICE not in contenu
 
 
 def test_run_dry_run_returns_empty(tmp_path: Path) -> None:
