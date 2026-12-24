@@ -20,6 +20,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
 import time
 from datetime import date, datetime
@@ -59,6 +60,7 @@ from veille_agent.bin.youtube import collect_youtube
 load_dotenv()
 
 ATTENTE_REESSAI_S = 30
+_JETON_BOT = re.compile(r"(api\.telegram\.org/bot)[^/\s'\"]+")
 
 
 def _get_package_dir(folder_name: str) -> Path:
@@ -84,28 +86,39 @@ def _get_package_dir(folder_name: str) -> Path:
     return folder_path
 
 
+class _FormatterSansJeton(logging.Formatter):
+    """Masque le jeton de bot Telegram dans la ligne écrite, trace comprise."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return _JETON_BOT.sub(r"\1***", super().format(record))
+
+
 def _setup_logging(log_path: Path) -> None:
     """Configure le logger applicatif vers ``log/app.log`` et stdout.
 
     Le StreamHandler garantit que les erreurs critiques apparaissent
     dans ``docker logs`` même si le volume log n'est pas monté.
+    Les deux sorties masquent les jetons de bot Telegram, et ``httpx`` /
+    ``httpcore`` n'écrivent plus les adresses appelées (niveau WARNING).
     """
     log_path.mkdir(parents=True, exist_ok=True)
     log_file = log_path / "app.log"
 
     root = logging.getLogger()
     root.setLevel(logging.DEBUG)
+    for bibliotheque in ("httpx", "httpcore"):
+        logging.getLogger(bibliotheque).setLevel(logging.WARNING)
 
     # Fichier — toutes les entrées DEBUG+
     fh = logging.FileHandler(str(log_file))
     fh.setLevel(logging.DEBUG)
-    fh.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(message)s"))
+    fh.setFormatter(_FormatterSansJeton("%(asctime)s - %(levelname)s - %(message)s"))
     root.addHandler(fh)
 
     # Console — WARNING+ visibles dans docker logs
     sh = logging.StreamHandler()
     sh.setLevel(logging.WARNING)
-    sh.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    sh.setFormatter(_FormatterSansJeton("%(levelname)s: %(message)s"))
     root.addHandler(sh)
 
 
